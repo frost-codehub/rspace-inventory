@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chemical Importer</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --fg: #1b1f24; --muted: #5b6470; --bg: #f6f7f9; --card: #fff; --accent: #1f6feb; --ok: #1a7f37; --warn: #9a6700; --err: #cf222e; --line: #d0d7de; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 34rem; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.25rem; margin: .25rem 0 1rem; }
+  h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; margin-bottom: 1rem; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin: .6rem 0 .2rem; }
+  input, select, textarea { width: 100%; padding: .55rem .6rem; font: inherit; border: 1px solid var(--line); border-radius: .5rem; background: #fff; }
+  .row { display: flex; gap: .5rem; }
+  .row > * { flex: 1; }
+  button { font: inherit; padding: .7rem 1rem; border-radius: .6rem; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+  .big { display: grid; gap: .75rem; }
+  .big button { padding: 1.1rem; font-size: 1.1rem; }
+  video { width: 100%; border-radius: .5rem; background: #000; aspect-ratio: 4/3; object-fit: cover; }
+  #status { padding: .6rem .8rem; border-radius: .5rem; margin-bottom: 1rem; }
+  #status.ok { background: #dafbe1; color: var(--ok); }
+  #status.warn { background: #fff8c5; color: var(--warn); }
+  #status.err { background: #ffebe9; color: var(--err); }
+  .muted { color: var(--muted); font-size: .9rem; }
+  .shelves { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: .5rem; margin-top: .75rem; }
+  #photoPreview { max-width: 100%; border-radius: .5rem; margin-top: .5rem; }
+  #logout { float: right; font-size: .85rem; padding: .35rem .7rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chemical Importer <button id="logout" hidden>Log out</button></h1>
+  <div id="status" hidden></div>
+
+  <section id="login">
+    <h2>Log in</h2>
+    <p class="muted">Paste your RSpace API key (RSpace → My RSpace → Profile → API key). It is kept only in this tab and forgotten after 30 minutes without activity.</p>
+    <form id="loginForm">
+      <input type="text" name="username" autocomplete="username" value="RSpace API key" hidden>
+      <label for="key">RSpace API key</label>
+      <input id="key" type="password" autocomplete="current-password" required>
+      <div class="actions"><button class="primary" type="submit">Log in</button></div>
+    </form>
+  </section>
+
+  <section id="ready" hidden>
+    <h2>Ready</h2>
+    <div class="big">
+      <button class="primary" id="startScan">Scan a bottle</button>
+      <button id="startManual">Manual entry</button>
+    </div>
+  </section>
+
+  <section id="scanner" hidden>
+    <h2 id="scanTitle">Scan</h2>
+    <p class="muted" id="scanHint"></p>
+    <video id="video" playsinline muted></video>
+    <div id="shelfChoice" hidden>
+      <p class="muted">That was a cabinet label. Pick the shelf:</p>
+      <div class="shelves" id="shelfButtons"></div>
+    </div>
+    <div class="actions">
+      <button id="skipBottle" hidden>Code unreadable – enter manually</button>
+      <button id="cancelScan">Cancel</button>
+    </div>
+  </section>
+
+  <section id="review" hidden>
+    <h2>Check the entry</h2>
+    <p class="muted" id="reviewNote"></p>
+    <form id="entryForm">
+      <label for="f-name">Name (German / English)</label>
+      <input id="f-name" name="name" required>
+      <div class="row">
+        <div><label for="f-manufacturer">Manufacturer</label><input id="f-manufacturer" name="manufacturer"></div>
+        <div><label for="f-articleNo">Article number</label><input id="f-articleNo" name="articleNo"></div>
+      </div>
+      <div class="actions" style="margin-top:.5rem"><button type="button" id="lookup">Look up Carl Roth article</button></div>
+      <div class="row">
+        <div><label for="f-cas">CAS</label><input id="f-cas" name="cas"></div>
+        <div><label for="f-lot">Lot</label><input id="f-lot" name="lot"></div>
+      </div>
+      <div class="row">
+        <div><label for="f-amount">Amount</label><input id="f-amount" name="amount" inputmode="decimal"></div>
+        <div><label for="f-unit">Unit</label>
+          <select id="f-unit" name="unit"><option>g</option><option>mg</option><option>kg</option><option>µg</option><option>mL</option><option>L</option><option>µL</option><option>items</option></select></div>
+        <div><label for="f-state">State</label>
+          <select id="f-state" name="state"><option>solid</option><option>liquid</option><option>solution</option><option>gas</option></select></div>
+      </div>
+      <label for="f-purity">Purity</label><input id="f-purity" name="purity">
+      <label for="f-note">Note</label><textarea id="f-note" name="note" rows="2"></textarea>
+
+      <label>Shelf</label>
+      <div class="row"><input id="f-shelf" readonly placeholder="not chosen yet"><button type="button" id="scanShelf">Scan shelf</button></div>
+      <div class="actions" style="margin-top:.5rem"><button type="button" id="chooseShelf">Choose from list</button></div>
+      <div id="picker" hidden>
+        <p class="muted" id="pickerPath"></p>
+        <div class="shelves" id="pickerButtons"></div>
+      </div>
+
+      <label for="photo">Photo of the bottle (optional)</label>
+      <input id="photo" type="file" accept="image/*" capture="environment">
+      <img id="photoPreview" hidden alt="Bottle photo preview">
+
+      <div class="actions">
+        <button class="primary" type="submit" id="save">Save to RSpace</button>
+        <button type="button" id="cancelEntry">Discard</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="listRetry" hidden>
+    <p>The inventory entry is saved, but the chemical list could not be updated (see the message above). If the list document is open in the RSpace editor, close it there, then:</p>
+    <button id="retryList">Retry list update</button>
+  </section>
+</main>
+
+<script type="module">
+import { readBarcodes } from "https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.8/dist/es/reader/index.js";
+import { WORKER_URL, LIST_DOCUMENT_ID } from "./config.js";
+import { createSession } from "./session.js";
+import { createClient, AuthError } from "./rspace.js";
+import { parseCode, displayName, containerIdFromQr, isShelfName } from "./lib.js";
+
+const $ = (id) => document.getElementById(id);
+const session = createSession(sessionStorage, Date.now);
+const SCREENS = ["login", "ready", "scanner", "review"];
+let client = null;
+let shelf = null;          // { id, name }
+let photoDataUrl = null;
+let stream = null;
+let scanLoop = null;
+
+function show(screen) {
+  for (const s of SCREENS) $(s).hidden = s !== screen;
+  $("logout").hidden = screen === "login";
+}
+
+function status(text, kind = "ok") {
+  $("status").textContent = text;
+  $("status").className = kind;
+  $("status").hidden = !text;
+}
+
+function connect(key) {
+  client = createClient({ key, fetch: (...a) => fetch(...a), workerUrl: WORKER_URL, listDocumentId: LIST_DOCUMENT_ID });
+}
+
+// Every action first checks the key is still alive; an expired or rejected key
+// sends the user to the login screen while the form content stays in place.
+async function guarded(action) {
+  const key = session.getKey();
+  if (!key) return expire();
+  if (!client) connect(key);
+  try {
+    await action();
+  } catch (err) {
+    if (err instanceof AuthError) return expire();
+    console.error(err);
+    status(err.message || String(err), "err");
+  }
+}
+
+function expire() {
+  stopCamera();
+  session.clear();
+  client = null;
+  status("Session expired, please log in again.", "warn");
+  $("login").hidden = false;
+  for (const s of ["ready", "scanner"]) $(s).hidden = true;
+}
+
+addEventListener("pagehide", () => session.clear());
+for (const ev of ["pointerdown", "keydown", "input"]) addEventListener(ev, () => session.touch(), { passive: true });
+
+// ---- login ----
+$("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const key = $("key").value.trim();
+  status("Checking key …", "warn");
+  connect(key);
+  try {
+    await client.checkKey();
+  } catch (err) {
+    client = null;
+    status(err instanceof AuthError ? "RSpace rejected this API key." : `Cannot reach RSpace: ${err.message}`, "err");
+    return;
+  }
+  session.setKey(key);
+  $("key").value = "";
+  status("Ready.");
+  show($("entryForm").dataset.dirty ? "review" : "ready");
+});
+
+$("logout").addEventListener("click", () => {
+  stopCamera();
+  session.clear();
+  client = null;
+  resetEntry();
+  status("Logged out.");
+  show("login");
+});
+
+// ---- camera ----
+async function startCamera(onCode) {
+  stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 } }, audio: false });
+  const video = $("video");
+  video.srcObject = stream;
+  await video.play();
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  let busy = false;
+  scanLoop = setInterval(async () => {
+    if (busy || !video.videoWidth) return;
+    busy = true;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0);
+    try {
+      const results = await readBarcodes(ctx.getImageData(0, 0, canvas.width, canvas.height),
+        { formats: ["DataMatrix", "QRCode"], tryHarder: true, maxNumberOfSymbols: 1 });
+      const hit = results.find((r) => r.isValid && r.text);
+      if (hit) {
+        stopCamera();
+        await onCode(hit.text);
+      }
+    } finally {
+      busy = false;
+    }
+  }, 300);
+}
+
+function stopCamera() {
+  clearInterval(scanLoop);
+  scanLoop = null;
+  stream?.getTracks().forEach((t) => t.stop());
+  stream = null;
+}
+
+function openScanner(title, hint, onCode, { allowSkip = false } = {}) {
+  $("scanTitle").textContent = title;
+  $("scanHint").textContent = hint;
+  $("shelfChoice").hidden = true;
+  $("video").hidden = false;
+  $("skipBottle").hidden = !allowSkip;
+  show("scanner");
+  startCamera((text) => guarded(() => onCode(text))).catch((err) =>
+    status(`Camera not available: ${err.message}. Use manual entry.`, "err"));
+}
+
+$("cancelScan").addEventListener("click", () => {
+  stopCamera();
+  show($("entryForm").dataset.dirty ? "review" : "ready");
+});
+
+// ---- entry form ----
+const FIELDS = ["name", "manufacturer", "articleNo", "cas", "lot", "amount", "unit", "state", "purity", "note"];
+
+function fill(values) {
+  for (const [k, v] of Object.entries(values)) if (FIELDS.includes(k) && v != null && v !== "") $(`f-${k}`).value = v;
+  if (values.unit) $("f-state").value = ["mL", "L", "µL"].includes(values.unit) ? "liquid" : "solid";
+  $("entryForm").dataset.dirty = "1";
+}
+
+function resetEntry() {
+  $("entryForm").reset();
+  delete $("entryForm").dataset.dirty;
+  shelf = null;
+  photoDataUrl = null;
+  $("f-shelf").value = "";
+  $("photoPreview").hidden = true;
+  $("reviewNote").textContent = "";
+}
+
+async function lookup(article) {
+  status("Looking up Carl Roth article …", "warn");
+  const found = await client.lookupRoth(article);
+  if (!found) {
+    status(`Article ${article} not found at Carl Roth – please fill in the name yourself.`, "warn");
+    return;
+  }
+  fill({ name: displayName(found.name, found.nameEn), cas: found.cas, amount: found.amount, unit: found.unit });
+  status(`Found: ${displayName(found.name, found.nameEn)}`);
+}
+
+$("lookup").addEventListener("click", () => guarded(async () => {
+  const article = $("f-articleNo").value.trim();
+  if (!article) return status("Enter the article number first.", "warn");
+  if (!$("f-manufacturer").value) $("f-manufacturer").value = "Carl Roth";
+  await lookup(article);
+}));
+
+$("cancelEntry").addEventListener("click", () => {
+  resetEntry();
+  status("Discarded.");
+  show("ready");
+});
+
+$("photo").addEventListener("change", async () => {
+  const file = $("photo").files[0];
+  if (!file) return;
+  photoDataUrl = await downscale(file, 1600);
+  $("photoPreview").src = photoDataUrl;
+  $("photoPreview").hidden = false;
+});
+
+async function downscale(file, maxSide) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
+// ---- scan flow: bottle -> shelf -> review ----
+$("startScan").addEventListener("click", () => {
+  resetEntry();
+  status("");
+  openScanner("1/2 Scan the bottle", "Hold the Data Matrix code on the label in front of the camera.", onBottleCode, { allowSkip: true });
+});
+
+$("skipBottle").addEventListener("click", () => {
+  stopCamera();
+  $("entryForm").dataset.dirty = "1";
+  $("reviewNote").textContent = "Enter the label data by hand.";
+  show("review");
+});
+
+async function onBottleCode(text) {
+  const code = parseCode(text);
+  if (code.source === "code") {
+    $("reviewNote").textContent = `Code not recognised (${text}) – please fill in the fields.`;
+  } else {
+    fill({ manufacturer: code.manufacturer, articleNo: code.articleNo, lot: code.lot, amount: code.amount, unit: code.unit });
+    $("reviewNote").textContent = code.note || "";
+    if (code.manufacturer === "Carl Roth" && code.articleNo) await lookup(code.articleNo);
+  }
+  openScanner("2/2 Scan the shelf", "Scan the QR label of the shelf the bottle goes on.", onShelfCode);
+}
+
+$("scanShelf").addEventListener("click", () =>
+  openScanner("Scan the shelf", "Scan the QR label of the shelf the bottle goes on.", onShelfCode));
+
+async function onShelfCode(text) {
+  const id = containerIdFromQr(text);
+  if (!id) {
+    status("That is not an RSpace container label – scan the shelf label.", "warn");
+    return openScanner("Scan the shelf", "Scan the QR label of the shelf.", onShelfCode);
+  }
+  const container = await client.container(id);
+  if (isShelfName(container.name)) return chooseShelf(container);
+
+  // A cabinet label: offer its shelves instead of silently filing into the cabinet.
+  const shelves = (await client.childShelves(container.globalId)).filter((s) => isShelfName(s.name));
+  $("video").hidden = true;
+  $("shelfChoice").hidden = false;
+  $("shelfButtons").replaceChildren(...shelves.map((s) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = s.name;
+    b.addEventListener("click", () => chooseShelf(s));
+    return b;
+  }));
+  if (!shelves.length) status(`${container.name} has no shelves in RSpace yet.`, "warn");
+}
+
+// Without a camera: room -> cabinet -> shelf, one level of buttons at a time.
+async function showPicker(path, items) {
+  $("picker").hidden = false;
+  $("pickerPath").textContent = path.length ? path.join(" › ") : "Pick the room:";
+  $("pickerButtons").replaceChildren(...items.map((item) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = item.name;
+    b.addEventListener("click", () => guarded(async () => {
+      if (isShelfName(item.name)) return chooseShelf(item);
+      const children = await client.childShelves(item.globalId);
+      if (!children.length) return status(`${item.name} has no shelves in RSpace yet.`, "warn");
+      await showPicker([...path, item.name], children);
+    }));
+    return b;
+  }));
+}
+
+$("chooseShelf").addEventListener("click", () => guarded(async () => showPicker([], await client.rooms())));
+
+function chooseShelf(s) {
+  $("picker").hidden = true;
+  shelf = { id: s.id, name: s.name };
+  $("f-shelf").value = s.name;
+  $("entryForm").dataset.dirty = "1";
+  status(`Shelf ${s.name}`);
+  show("review");
+}
+
+$("startManual").addEventListener("click", () => {
+  resetEntry();
+  status("");
+  $("entryForm").dataset.dirty = "1";
+  $("reviewNote").textContent = "Fill in the label. Manufacturer + article number and “Look up” fills in Carl Roth products.";
+  show("review");
+});
+
+// ---- save ----
+const today = () => new Date().toLocaleDateString("sv"); // YYYY-MM-DD, local time
+
+async function updateList() {
+  if (LIST_DOCUMENT_ID == null) return "skipped";
+  return client.updateChemicalList(today());
+}
+
+$("entryForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!shelf) return status("Choose the shelf first (Scan shelf).", "warn");
+  guarded(async () => {
+    $("save").disabled = true;
+    let result, entry, shelfName;
+    try {
+      entry = Object.fromEntries(FIELDS.map((k) => [k, $(`f-${k}`).value.trim()]));
+      shelfName = shelf.name;
+      status("Saving …", "warn");
+      result = await client.saveEntry(entry, shelf.id, photoDataUrl);
+    } finally {
+      $("save").disabled = false;
+    }
+    // From here on the package exists: clear the form at once so a later
+    // failure can never lead to a second Save of the same bottle.
+    resetEntry();
+    show("ready");
+    const saved = [`Saved: ${entry.name} → ${shelfName}.`, ...result.warnings].join(" ");
+    status(`${saved} Updating the chemical list …`, result.warnings.length ? "warn" : "ok");
+    await refreshList(saved, result.warnings.length > 0);
+  });
+});
+
+// The list update never throws: any failure leaves the entry saved and offers a retry.
+async function refreshList(prefix = "", warn = false) {
+  let list, problem = "";
+  try {
+    list = await updateList();
+  } catch (err) {
+    if (err instanceof AuthError) throw err;
+    list = "failed";
+    problem = err.message || String(err);
+  }
+  const lead = prefix ? `${prefix} ` : "";
+  $("listRetry").hidden = list === "ok" || list === "skipped";
+  if (list === "ok") status(`${lead}Chemical list updated.`, warn ? "warn" : "ok");
+  else if (list === "skipped") status(`${lead}(No chemical list document configured.)`, warn ? "warn" : "ok");
+  else if (list === "locked") status(`${lead}Chemical list not updated: the document is open in the RSpace editor.`, "warn");
+  else status(`${lead}Chemical list not updated: ${problem}`, "warn");
+}
+
+$("retryList").addEventListener("click", () => guarded(() => refreshList()));
+
+// ---- start ----
+if (session.getKey()) {
+  connect(session.getKey());
+  status("Ready.");
+  show("ready");
+} else {
+  show("login");
+}
+</script>
+</body>
+</html>

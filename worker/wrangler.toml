@@ -1,0 +1,9 @@
+# Cloudflare Worker for the chemical importer. Deploy: npx wrangler deploy
+# (from this directory, after asking the maintainer). ALLOWED_ORIGIN is the page's
+# origin, e.g. https://<github-user>.github.io - no trailing slash, no path.
+name = "chemical-importer-proxy"
+main = "worker.js"
+compatibility_date = "2026-05-01"
+
+[vars]
+ALLOWED_ORIGIN = "http://localhost:8000"
