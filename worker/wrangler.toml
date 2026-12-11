@@ -6,4 +6,4 @@ main = "worker.js"
 compatibility_date = "2026-05-01"
 
 [vars]
-ALLOWED_ORIGIN = "http://localhost:8000"
+ALLOWED_ORIGIN = "https://frost-codehub.github.io"
